@@ -120,6 +120,8 @@ def load_font(size, bold=False):
 
 
 def fmt(v, digits=1):
+    if round(v, digits) == 0:  # žádné "−0"
+        v = 0.0
     return f"{v:.{digits}f}".replace(".", ",").replace("-", "−")
 
 
