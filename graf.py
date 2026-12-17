@@ -51,10 +51,12 @@ def chmu_measurements(now_utc):
             print("ČHMÚ:", url, e, file=sys.stderr)
             continue
         for st, el, dt, val, flag, q in data["data"]["data"]["values"]:
-            if val is None:
+            try:
+                v = float(val)
+            except (TypeError, ValueError):  # chybějící hodnota ("" nebo null)
                 continue
             t = datetime.fromisoformat(dt.replace("Z", "+00:00"))
-            out.setdefault(el, []).append((t, float(val)))
+            out.setdefault(el, []).append((t, v))
     for el in out:
         out[el].sort()
     return out
