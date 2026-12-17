@@ -35,6 +35,6 @@ jobs:
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git checkout -q -b obrazek
-          git add graf.png
+          git add graf.png predpoved.png
           git commit -q -m "Graf $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" obrazek
