@@ -1,0 +1,40 @@
+name: Graf pro e-paper
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: graf
+  cancel-in-progress: true
+
+jobs:
+  graf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nastavit Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Knihovny a písmo
+        run: |
+          pip install --quiet pillow
+          sudo apt-get install -y -qq fonts-dejavu-core >/dev/null || true
+      - name: Vykreslit graf
+        run: python graf.py
+      - name: Zveřejnit obrázek do větve "obrazek"
+        run: |
+          cd out
+          git init -q
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git checkout -q -b obrazek
+          git add graf.png
+          git commit -q -m "Graf $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" obrazek
