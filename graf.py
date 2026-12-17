@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Graf pro e-paper (Živý obraz): měření ČHMÚ Praha-Libuš + předpověď ALADIN.
 
-Výstup: out/graf.png, 530x232 px, jen černá / bílá / červená (bez vyhlazování),
-aby se na tříbarevném displeji kreslil ostře.
-
-Graf teploty ukazuje 24 h zpět (měření) a 24 h dopředu (ALADIN), noci jsou
-vytečkované, u každého dne je denní maximum a noční minimum.
+Výstup (jen černá / bílá / červená, bez vyhlazování, aby to tříbarevný displej
+kreslil ostře):
+  - out/graf.png 530x232 px: teplota a srážky 24 h zpět (měření) a 24 h dopředu
+    (ALADIN), u každého dne denní maximum a noční minimum
+  - out/predpoved.png 334x226 px: předpověď na 5 dní (ALADIN, dál ECMWF)
 
 Zdroje dat:
   - ČHMÚ otevřená data, 10min měření stanice 0-20000-0-11520 (Praha-Libuš)
@@ -321,17 +321,111 @@ def render(meas, fc, now_utc):
     return img
 
 
+# ---------------------------------------------------------------- předpověď na 5 dní
+PW, PH = 334, 226
+OUT_P = os.path.join(os.path.dirname(OUT), "predpoved.png")
+
+
+def daily_forecast():
+    """List (datum, weather_code, max, min, srážky) na 5 dní. ALADIN, po 3 dnech ECMWF."""
+    url = ("https://api.open-meteo.com/v1/forecast"
+           f"?latitude={LAT}&longitude={LON}"
+           "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum"
+           "&models=chmi_aladin_seamless&timezone=Europe%2FPrague&forecast_days=5")
+    d = get_json(url)["daily"]
+    return [(datetime.fromisoformat(d["time"][i]).date(), d["weather_code"][i],
+             d["temperature_2m_max"][i], d["temperature_2m_min"][i], d["precipitation_sum"][i])
+            for i in range(len(d["time"]))]
+
+
+def demo_daily(now_utc):
+    today = now_utc.astimezone(TZ).date()
+    codes = [3, 61, 2, 71, 0]
+    return [(today + timedelta(days=i), codes[i], 3 + i, -1 + i, [0, 2.4, 0, 1.2, 0][i]) for i in range(5)]
+
+
+def draw_icon(d, code, cx, cy, s):
+    """Jednoduchá ikona počasí podle WMO kódu, velikost s (px), střed cx, cy."""
+    code = code if code is not None else 3
+    def sun(x, y, r):
+        d.ellipse([x - r, y - r, x + r, y + r], outline=RED, width=3)
+        for k in range(8):
+            a = k * math.pi / 4
+            d.line([(x + math.cos(a) * (r + 3), y + math.sin(a) * (r + 3)),
+                    (x + math.cos(a) * (r + 7), y + math.sin(a) * (r + 7))], fill=RED, width=2)
+    def cloud(x, y, w):
+        h = w * 0.5
+        d.ellipse([x - w * 0.5, y - h * 0.2, x - w * 0.05, y + h * 0.5], fill=WHITE, outline=BLACK, width=3)
+        d.ellipse([x - w * 0.25, y - h * 0.75, x + w * 0.25, y + h * 0.35], fill=WHITE, outline=BLACK, width=3)
+        d.ellipse([x + w * 0.02, y - h * 0.35, x + w * 0.5, y + h * 0.5], fill=WHITE, outline=BLACK, width=3)
+        d.rectangle([x - w * 0.3, y + h * 0.05, x + w * 0.3, y + h * 0.47], fill=WHITE)
+        d.line([(x - w * 0.3, y + h * 0.5), (x + w * 0.3, y + h * 0.5)], fill=BLACK, width=3)
+    r = s * 0.22
+    if code == 0:
+        sun(cx, cy, r * 1.3)
+        return
+    if code in (1, 2):
+        sun(cx - s * 0.18, cy - s * 0.15, r)
+        cloud(cx + s * 0.08, cy + s * 0.12, s * 0.75)
+        return
+    cloud(cx, cy - s * 0.08, s * 0.9)
+    base = cy + s * 0.28
+    if code in (45, 48):
+        for k in range(3):
+            d.line([(cx - s * 0.4, base + k * 5 - 2), (cx + s * 0.4, base + k * 5 - 2)], fill=BLACK, width=2)
+    elif code in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82):
+        n = 2 if code in (51, 53, 55, 56, 57) else 3
+        for k in range(n):
+            x = cx + (k - (n - 1) / 2) * s * 0.25
+            d.line([(x + 3, base - 2), (x - 2, base + 9)], fill=RED, width=3)
+    elif code in (71, 73, 75, 77, 85, 86):
+        for k in range(3):
+            x, y = cx + (k - 1) * s * 0.28, base + 4
+            for a in range(3):
+                ang = a * math.pi / 3
+                d.line([(x - math.cos(ang) * 5, y - math.sin(ang) * 5), (x + math.cos(ang) * 5, y + math.sin(ang) * 5)], fill=BLACK, width=2)
+    elif code in (95, 96, 99):
+        d.polygon([(cx + 2, base - 4), (cx - 7, base + 7), (cx, base + 7), (cx - 4, base + 16), (cx + 8, base + 3), (cx + 1, base + 3)], fill=RED)
+
+
+def render_forecast(days, now_utc):
+    img = Image.new("RGB", (PW, PH), WHITE)
+    d = ImageDraw.Draw(img)
+    d.fontmode = "1"
+    f_day, f_date, f_temp, f_rain = load_font(16, True), load_font(11), load_font(22, True), load_font(13, True)
+    today = now_utc.astimezone(TZ).date()
+    rh = PH / max(1, len(days))
+    for i, (dt, code, tmax, tmin, rain) in enumerate(days):
+        y0 = i * rh
+        cy = y0 + rh / 2
+        name = "Dnes" if dt == today else "Zítra" if dt == today + timedelta(days=1) else DAYS_CZ[dt.weekday()].capitalize()
+        d.text((4, cy - 17), name, font=f_day, fill=BLACK)
+        d.text((4, cy + 2), f"{dt.day}. {dt.month}.", font=f_date, fill=BLACK)
+        draw_icon(d, code, 94, cy, 44)
+        t = f"{fmt(tmax, 0)}° / {fmt(tmin, 0)}°" if tmax is not None else "–"
+        d.text((128, cy - 14), t, font=f_temp, fill=BLACK)
+        if rain and rain >= 0.1:
+            s = f"{fmt(rain)} mm"
+            d.text((PW - 4 - d.textlength(s, font=f_rain), cy - 8), s, font=f_rain, fill=RED)
+        if i < len(days) - 1:
+            for xx in range(4, PW - 4, 3):
+                d.point((xx, round(y0 + rh)), fill=BLACK)
+    return img
+
+
 def main():
     now_utc = datetime.now(timezone.utc)
     if "--demo" in sys.argv:
         meas, fc = demo_data(now_utc)
+        days = demo_daily(now_utc)
     else:
         meas = chmu_measurements(now_utc)
         fc = aladin_forecast()
-    img = render(meas, fc, now_utc)
+        days = daily_forecast()
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    img.save(OUT)
-    print("Uloženo", OUT)
+    render(meas, fc, now_utc).save(OUT)
+    render_forecast(days, now_utc).save(OUT_P)
+    print("Uloženo", OUT, OUT_P)
 
 
 if __name__ == "__main__":
