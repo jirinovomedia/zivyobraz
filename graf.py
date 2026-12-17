@@ -85,13 +85,15 @@ def aladin_forecast():
 
 def demo_data(now_utc):
     """Vymyšlená data jen pro test vykreslení bez sítě."""
-    meas = {"T": [], "F": [], "Fmax": []}
+    meas = {"T": [], "F": [], "Fmax": [], "SRA10M": []}
     t = now_utc.replace(minute=0, second=0, microsecond=0) - timedelta(hours=26)
     while t <= now_utc - timedelta(minutes=60):
         lh = t.astimezone(TZ).hour + t.astimezone(TZ).minute / 60
         meas["T"].append((t, 4 + 5 * math.sin((lh - 9) / 24 * 2 * math.pi)))
         meas["F"].append((t, 3.2))
         meas["Fmax"].append((t, 6.8))
+        x = (t - now_utc).total_seconds() / 3600
+        meas["SRA10M"].append((t, 0.2 if -14 < x < -9 else 0.0))
         t += timedelta(minutes=10)
     fc = []
     t = now_utc.replace(minute=0, second=0, microsecond=0) - timedelta(hours=48)
@@ -184,15 +186,6 @@ def render(meas, fc, now_utc):
 
     def Y(v):
         return gy1 - (gy1 - gy0) * (v - lo) / (hi - lo)
-
-    # noci vytečkovat (podle is_day z modelu)
-    for r in fc:
-        t, is_day = r[0], r[4]
-        if is_day == 0 and t0 - timedelta(hours=1) <= t <= t1:
-            xa, xb = max(gx0, X(t)), min(gx1, X(t + timedelta(hours=1)))
-            for yy in range(gy0 + 2, gy1, 6):
-                for xx in range(int(xa) + (yy // 6) % 2 * 3, int(xb), 6):
-                    d.point((xx, yy), fill=BLACK)
 
     # vodorovné čáry a popisky teplot
     step = 1 if hi - lo <= 6 else 2 if hi - lo <= 12 else 5
@@ -287,31 +280,44 @@ def render(meas, fc, now_utc):
     dashed_line(d, [(gx1 - 84, ly), (gx1 - 62, ly)], RED, 3, dash=5, gap=3)
     d.text((gx1 - 58, ly - 7), "ALADIN", font=f_small, fill=RED)
 
-    # --- srážky dnes (ALADIN, hodinově)
-    py0, py1 = 182, 216
-    today = now_utc.astimezone(TZ).date()
-    day_rows = [(r[0].astimezone(TZ), r[2]) for r in fc if r[0].astimezone(TZ).date() == today and r[2] is not None]
-    total = sum(p for _, p in day_rows)
-    d.text((4, 166), "Srážky dnes · ALADIN", font=f_title, fill=BLACK)
-    s = f"Σ {fmt(total)} mm"
-    d.text((W - 6 - d.textlength(s, font=f_title), 166), s, font=f_title, fill=RED if total >= 0.1 else BLACK)
-    bx0, bx1 = gx0, gx1
-    bw = (bx1 - bx0) / 24
-    pmax = max([p for _, p in day_rows] + [2.0])
-    for tl, p in day_rows:
-        if p <= 0:
-            continue
-        h = max(2, (py1 - py0) * p / pmax)
-        d.rectangle([bx0 + tl.hour * bw + 1, py1 - h, bx0 + (tl.hour + 1) * bw - 2, py1], fill=RED)
-    d.line([(bx0, py1), (bx1, py1)], fill=BLACK, width=1)
-    nl = now_utc.astimezone(TZ)
-    xnow = bx0 + (nl.hour + nl.minute / 60) * bw
+    # --- srážky: 24 h zpět naměřené (černě), 24 h dopředu ALADIN (červeně)
+    py0, py1 = 184, 222
+    hour0 = lambda t: t.replace(minute=0, second=0, microsecond=0)
+    # naměřené: 10min úhrny SRA10M sečtené po hodinách (hodina končící v čase t)
+    meas_h = {}
+    for t, v in meas.get("SRA10M", []):
+        if t0 < t <= now_utc:
+            key = hour0(t - timedelta(minutes=1))
+            meas_h[key] = meas_h.get(key, 0.0) + v
+    last_meas = max(meas_h) + timedelta(hours=1) if meas_h else t0
+    fc_h = {r[0] - timedelta(hours=1): r[2] for r in fc
+            if r[2] is not None and r[0] - timedelta(hours=1) >= last_meas and r[0] <= t1}
+    sum_past = sum(meas_h.values())
+    sum_fut = sum(p for t, p in fc_h.items() if t >= hour0(now_utc))
+    d.text((4, 166), "Srážky", font=f_title, fill=BLACK)
+    s1 = f"24 h zpět {fmt(sum_past)} mm"
+    s2 = f"24 h dopředu {fmt(sum_fut)} mm"
+    x2 = W - 4 - d.textlength(s2, font=f_title)
+    d.text((x2, 166), s2, font=f_title, fill=RED)
+    d.text((x2 - 14 - d.textlength(s1, font=f_title), 166), s1, font=f_title, fill=BLACK)
+    pmax = max(list(meas_h.values()) + list(fc_h.values()) + [2.0])
+    for rows, col in ((meas_h, BLACK), (fc_h, RED)):
+        for t, p in rows.items():
+            if p <= 0.05:
+                continue
+            xa, xb = X(t), X(t + timedelta(hours=1))
+            if xb <= gx0 or xa >= gx1:
+                continue
+            h = max(2, (py1 - py0) * min(p, pmax) / pmax)
+            d.rectangle([max(gx0, xa) + 1, py1 - h, min(gx1, xb) - 1, py1], fill=col)
+    d.line([(gx0, py1), (gx1, py1)], fill=BLACK, width=1)
     for yy in range(py0, py1, 6):
-        d.line([(xnow, yy), (xnow, yy + 3)], fill=BLACK, width=2)
-    for hh in (0, 6, 12, 18, 24):
-        lab = str(hh)
-        xx = bx0 + hh * bw
-        d.text((min(max(xx - d.textlength(lab, font=f_small) / 2, 0), W - 14), py1 + 2), lab, font=f_small, fill=BLACK)
+        d.line([(xn, yy), (xn, yy + 3)], fill=BLACK, width=2)
+    mid = t0.astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    while mid.astimezone(timezone.utc) < t1:
+        xm = X(mid.astimezone(timezone.utc))
+        d.line([(xm, py0), (xm, py1)], fill=BLACK, width=1)
+        mid += timedelta(days=1)
     return img
 
 
