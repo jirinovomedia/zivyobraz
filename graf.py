@@ -3,9 +3,9 @@
 
 Výstup (jen černá / bílá / červená, bez vyhlazování, aby to tříbarevný displej
 kreslil ostře):
-  - out/graf.png 530x232 px: teplota a srážky 24 h zpět (měření) a 24 h dopředu
+  - out/graf.png 480x368 px: teplota a srážky 24 h zpět (měření) a 24 h dopředu
     (ALADIN), u každého dne denní maximum a noční minimum
-  - out/predpoved.png 334x226 px: předpověď na 5 dní (ALADIN, dál ECMWF)
+  - out/predpoved.png 390x316 px: předpověď na 5 dní (ALADIN, dál ECMWF)
 
 Zdroje dat:
   - ČHMÚ otevřená data, 10min měření stanice 0-20000-0-11520 (Praha-Libuš)
@@ -27,7 +27,7 @@ STATION = "0-20000-0-11520"          # Praha-Libuš
 STATION_NAME = "Praha-Libuš"
 LAT, LON = 50.0078, 14.4469          # poloha stanice
 TZ = ZoneInfo("Europe/Prague")
-W, H = 530, 232
+W, H = 480, 368
 HOURS_BACK = 24
 HOURS_FWD = 24
 DAYS_CZ = ["po", "út", "st", "čt", "pá", "so", "ne"]
@@ -172,7 +172,7 @@ def render(meas, fc, now_utc):
         d.text((x, 2), f"nárazy {fmt(gust[-1][1])}", font=f_title, fill=RED)
 
     # --- graf teploty, 24 h zpět a 24 h dopředu
-    gx0, gx1, gy0, gy1 = 26, W - 4, 32, 150
+    gx0, gx1, gy0, gy1 = 26, W - 4, 34, H - 118
     t0 = now_utc - timedelta(hours=HOURS_BACK)
     t1 = now_utc + timedelta(hours=HOURS_FWD)
     m_pts = [(t, v) for t, v in T if t0 <= t <= now_utc]
@@ -283,7 +283,8 @@ def render(meas, fc, now_utc):
     d.text((gx1 - 58, ly - 7), "ALADIN", font=f_small, fill=RED)
 
     # --- srážky: 24 h zpět naměřené (černě), 24 h dopředu ALADIN (červeně)
-    py0, py1 = 184, 222
+    py0, py1 = gy1 + 40, H - 6
+    sy = gy1 + 20  # řádek s popisem srážek
     hour0 = lambda t: t.replace(minute=0, second=0, microsecond=0)
     # naměřené: 10min úhrny SRA10M sečtené po hodinách (hodina končící v čase t)
     meas_h = {}
@@ -296,12 +297,12 @@ def render(meas, fc, now_utc):
             if r[2] is not None and r[0] - timedelta(hours=1) >= last_meas and r[0] <= t1}
     sum_past = sum(meas_h.values())
     sum_fut = sum(p for t, p in fc_h.items() if t >= hour0(now_utc))
-    d.text((4, 166), "Srážky", font=f_title, fill=BLACK)
+    d.text((4, sy), "Srážky", font=f_title, fill=BLACK)
     s1 = f"24 h zpět {fmt(sum_past)} mm"
     s2 = f"24 h dopředu {fmt(sum_fut)} mm"
     x2 = W - 4 - d.textlength(s2, font=f_title)
-    d.text((x2, 166), s2, font=f_title, fill=RED)
-    d.text((x2 - 14 - d.textlength(s1, font=f_title), 166), s1, font=f_title, fill=BLACK)
+    d.text((x2, sy), s2, font=f_title, fill=RED)
+    d.text((x2 - 14 - d.textlength(s1, font=f_title), sy), s1, font=f_title, fill=BLACK)
     pmax = max(list(meas_h.values()) + list(fc_h.values()) + [2.0])
     for rows, col in ((meas_h, BLACK), (fc_h, RED)):
         for t, p in rows.items():
@@ -324,7 +325,7 @@ def render(meas, fc, now_utc):
 
 
 # ---------------------------------------------------------------- předpověď na 5 dní
-PW, PH = 334, 226
+PW, PH = 390, 316
 OUT_P = os.path.join(os.path.dirname(OUT), "predpoved.png")
 
 
@@ -394,21 +395,21 @@ def render_forecast(days, now_utc):
     img = Image.new("RGB", (PW, PH), WHITE)
     d = ImageDraw.Draw(img)
     d.fontmode = "1"
-    f_day, f_date, f_temp, f_rain = load_font(16, True), load_font(11), load_font(22, True), load_font(13, True)
+    f_day, f_date, f_temp, f_rain = load_font(18, True), load_font(12), load_font(26, True), load_font(14, True)
     today = now_utc.astimezone(TZ).date()
     rh = PH / max(1, len(days))
     for i, (dt, code, tmax, tmin, rain) in enumerate(days):
         y0 = i * rh
         cy = y0 + rh / 2
         name = "Dnes" if dt == today else "Zítra" if dt == today + timedelta(days=1) else DAYS_CZ[dt.weekday()].capitalize()
-        d.text((4, cy - 17), name, font=f_day, fill=BLACK)
-        d.text((4, cy + 2), f"{dt.day}. {dt.month}.", font=f_date, fill=BLACK)
-        draw_icon(d, code, 94, cy, 44)
+        d.text((4, cy - 20), name, font=f_day, fill=BLACK)
+        d.text((4, cy + 3), f"{dt.day}. {dt.month}.", font=f_date, fill=BLACK)
+        draw_icon(d, code, 112, cy, 54)
         t = f"{fmt(tmax, 0)}° / {fmt(tmin, 0)}°" if tmax is not None else "–"
-        d.text((128, cy - 14), t, font=f_temp, fill=BLACK)
+        d.text((156, cy - 16), t, font=f_temp, fill=BLACK)
         if rain and rain >= 0.1:
             s = f"{fmt(rain)} mm"
-            d.text((PW - 4 - d.textlength(s, font=f_rain), cy - 8), s, font=f_rain, fill=RED)
+            d.text((PW - 4 - d.textlength(s, font=f_rain), cy - 9), s, font=f_rain, fill=RED)
         if i < len(days) - 1:
             for xx in range(4, PW - 4, 3):
                 d.point((xx, round(y0 + rh)), fill=BLACK)
