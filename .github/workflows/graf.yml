@@ -15,19 +15,37 @@ concurrency:
 jobs:
   graf:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Nastavit Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Knihovny a písmo
+      - name: Datum pro cache
+        id: den
+        run: echo "den=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+      - name: Cache jízdního řádu (1x denně)
+        uses: actions/cache@v4
+        with:
+          path: cache
+          key: mhd-${{ steps.den.outputs.den }}
+      - name: Cache písma Inter
+        id: font
+        uses: actions/cache@v4
+        with:
+          path: fonts
+          key: inter-4.1
+      - name: Stáhnout písmo Inter
+        if: steps.font.outputs.cache-hit != 'true'
         run: |
-          pip install --quiet pillow
-          sudo apt-get install -y -qq fonts-dejavu-core >/dev/null || true
-      - name: Vykreslit graf
-        run: python graf.py
+          mkdir -p fonts
+          curl -sSL -o /tmp/inter.zip https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+          unzip -j -o -q /tmp/inter.zip "extras/ttf/Inter-Regular.ttf" "extras/ttf/Inter-SemiBold.ttf" "extras/ttf/Inter-Bold.ttf" -d fonts
+      - name: Knihovny
+        run: pip install --quiet pillow
+      - name: Vykreslit obrazovku
+        run: python obrazovka.py
       - name: Zveřejnit obrázek do větve "obrazek"
         run: |
           cd out
@@ -35,6 +53,6 @@ jobs:
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git checkout -q -b obrazek
-          git add graf.png predpoved.png
-          git commit -q -m "Graf $(date -u +%Y-%m-%dT%H:%MZ)"
+          git add *.png
+          git commit -q -m "Obrazovka $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" obrazek
