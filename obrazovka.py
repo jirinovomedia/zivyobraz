@@ -275,12 +275,12 @@ def draw_graph(d, meas, fc, now_utc, x0, y0, w, h):
             marks.insert(0, min(y_old, key=lambda q: abs((q[0] - (t_now - timedelta(days=1))).total_seconds())))
         for i, (t, v) in enumerate(marks):
             x, y = X(t), Y(v)
-            d.ellipse([x - 4, y - 4, x + 4, y + 4], fill=K)
+            d.ellipse([x - 4, y - 4, x + 4, y + 4], fill=R)
             s = fmt(v) + "°"
             tw = d.textlength(s, font=f_sb)
             yy = y - 22 if y - 22 > py0 + 14 else y + 8
             d.rectangle([x - tw / 2 - 2, yy + 2, x + tw / 2 + 2, yy + 16], fill=B)
-            d.text((x - tw / 2, yy), s, font=f_sb, fill=K)
+            d.text((x - tw / 2, yy), s, font=f_sb, fill=R)
 
     # maximum ve dne (9–19 h) a minimum v noci (21–9 h)
     allp = [(t, v, K) for t, v in T] + [(t, v, R) for t, v in FC if not T or t > T[-1][0]]
