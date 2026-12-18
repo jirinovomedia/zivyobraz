@@ -133,8 +133,7 @@ def draw_mhd(d, rows):
     dotted_h(d, M, CAL_X - 16, 84)
     y = 96
     for lab, dst, times in rows:
-        d.text((M, y), lab, font=f_l, fill=K)
-        d.text((M + 16, y), dst, font=f_dst, fill=K)
+        d.text((M, y), dst, font=f_dst, fill=K)
         x = M + 98
         for t in times[:5]:
             d.text((x, y), t, font=f_t, fill=K)
@@ -329,9 +328,9 @@ def main():
     if "--demo" in sys.argv:
         meas, fc = G.demo_data(now_utc)
         days = [(d_, c, tx, tn, r) for d_, c, tx, tn, r in G.demo_daily(now_utc)]
-        rows = [("R", "Braník", ["08:16", "08:19", "08:22", "08:25", "08:34"]),
-                ("K", "P. povstání", ["08:13", "08:21", "08:28", "08:38", "08:50"]),
-                ("B", "Poliklinika", ["08:16", "08:36", "08:56", "09:26", "09:56"])]
+        rows = [("", "Braník", ["08:16", "08:19", "08:22", "08:25", "08:34"]),
+                ("", "Budějárna", ["08:16", "08:36", "08:56", "09:26", "09:56"]),
+                ("", "Kačerov", ["08:13", "08:21", "08:28", "08:38", "08:50"])]
     else:
         meas = safe(lambda: G.chmu_measurements(now_utc), {})
         fc = safe(G.aladin_forecast, [])
