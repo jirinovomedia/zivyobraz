@@ -19,6 +19,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 import graf as G
 import mhd
+import radar as RAD
 
 W, H = 880, 528
 K, B, R = (0, 0, 0), (255, 255, 255), (255, 0, 0)
@@ -30,6 +31,7 @@ DAYS_CZ = ["po", "út", "st", "čt", "pá", "so", "ne"]
 DAYS_CZ_CAP = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]
 M = 14            # okraj
 CAL_X = 336       # od této x je vpravo nahoře kalendář (widget Živého obrazu)
+MAP_X = 588       # od této x je vpravo nahoře mapa s radarem
 TOP_H = 184       # výška horního pásu
 S = 3             # kreslí se 3x větší a pak zmenší: stejná tloušťka písmen
 
@@ -300,7 +302,7 @@ def draw_graph(d, meas, fc, now_utc, x0, y0, w, h):
             d.text((xx, yy), s, font=f_sb, fill=col)
 
 
-def render(meas, fc, days, mhd_rows, now_utc):
+def render(meas, fc, days, mhd_rows, now_utc, rad=None):
     img = Image.new("RGB", (W * S, H * S), B)
     d = SD(ImageDraw.Draw(img))
     today = now_utc.astimezone(TZ).date()
@@ -308,11 +310,25 @@ def render(meas, fc, days, mhd_rows, now_utc):
     if mhd_rows:
         draw_mhd(d, mhd_rows)
     d.line([(CAL_X, 10), (CAL_X, TOP_H - 8)], fill=K, width=1)
+    d.line([(MAP_X - 8, 10), (MAP_X - 8, TOP_H - 8)], fill=K, width=1)
+    RAD.draw_map(d, MAP_X, 8, W - M - MAP_X, TOP_H - 14, rad, F(11, "SemiBold"), TZ)
     d.line([(M, TOP_H), (W - M, TOP_H)], fill=K, width=1)
     draw_forecast(d, days, today, M, TOP_H + 8, W - 2 * M, 66)
     d.line([(M, TOP_H + 80), (W - M, TOP_H + 80)], fill=K, width=1)
     draw_graph(d, meas, fc, now_utc, M, TOP_H + 88, W - 2 * M, H - TOP_H - 90)
     return to_three_colors(img)
+
+
+def demo_radar(now_utc):
+    """Vymyšlený radarový snímek pro test bez sítě."""
+    img = Image.new("RGBA", (950, 640), (0, 0, 0, 0))
+    dd = ImageDraw.Draw(img)
+    for (cx, cy, r0), cols in (((330, 330, 90), [(0, 0, 252), (0, 160, 0), (156, 220, 0), (252, 132, 0), (252, 0, 0)]),
+                               ((620, 420, 60), [(48, 0, 168), (0, 108, 192), (52, 216, 0)])):
+        for k, c in enumerate(cols):
+            r = r0 * (1 - k / len(cols))
+            dd.ellipse([cx - r * 1.6, cy - r, cx + r * 1.6, cy + r], fill=c + (255,))
+    return img, now_utc.replace(second=0, microsecond=0)
 
 
 def safe(fn, default):
@@ -331,13 +347,15 @@ def main():
         rows = [("", "Braník", ["08:16", "08:19", "08:22", "08:25", "08:34"]),
                 ("", "Budějárna", ["08:16", "08:36", "08:56", "09:26", "09:56"]),
                 ("", "Kačerov", ["08:13", "08:21", "08:28", "08:38", "08:50"])]
+        rad = demo_radar(now_utc)
     else:
         meas = safe(lambda: G.chmu_measurements(now_utc), {})
         fc = safe(G.aladin_forecast, [])
         days = safe(G.daily_forecast, [])
         rows = safe(lambda: (mhd.ensure_cache(), mhd.next_departures(now_utc.astimezone(TZ)))[1], [])
+        rad = safe(RAD.fetch_latest, None)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    render(meas, fc, days, rows, now_utc).save(OUT)
+    render(meas, fc, days, rows, now_utc, rad).save(OUT)
     print("Uloženo", OUT)
 
 
