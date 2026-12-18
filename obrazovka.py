@@ -15,7 +15,7 @@ import sys
 import traceback
 from datetime import datetime, timedelta, timezone
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 import graf as G
 import mhd
@@ -30,15 +30,72 @@ DAYS_CZ = ["po", "út", "st", "čt", "pá", "so", "ne"]
 DAYS_CZ_CAP = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]
 M = 14            # okraj
 CAL_X = 336       # od této x je vpravo nahoře kalendář (widget Živého obrazu)
-TOP_H = 144       # výška horního pásu
+TOP_H = 184       # výška horního pásu
+S = 3             # kreslí se 3x větší a pak zmenší: stejná tloušťka písmen
 
 
 def F(size, weight="Regular"):
+    if weight == "Regular" and size <= 15:
+        weight = "Medium"  # tenké malé písmo by na displeji ztrácelo čárky a háčky
     for d in FONT_DIRS:
         p = os.path.join(d, f"Inter-{weight}.ttf")
         if os.path.exists(p):
-            return ImageFont.truetype(p, size)
-    return G.load_font(size, weight in ("Bold", "SemiBold"))
+            return ImageFont.truetype(p, size * S)
+    return G.load_font(size * S, weight in ("Bold", "SemiBold"))
+
+
+class SD:
+    """Kreslí do 3x většího obrázku, souřadnice zůstávají v pixelech displeje."""
+
+    def __init__(self, d):
+        self.d = d
+
+    @staticmethod
+    def _pts(xy):
+        if xy and isinstance(xy[0], (tuple, list)):
+            return [(x * S + S // 2, y * S + S // 2) for x, y in xy]
+        return [(xy[i] * S + S // 2, xy[i + 1] * S + S // 2) for i in range(0, len(xy), 2)]
+
+    @staticmethod
+    def _box(xy):
+        x0, y0, x1, y1 = xy
+        return [x0 * S, y0 * S, x1 * S + S - 1, y1 * S + S - 1]
+
+    def text(self, xy, s, font=None, fill=None):
+        self.d.text((xy[0] * S, xy[1] * S), s, font=font, fill=fill)
+
+    def textlength(self, s, font=None):
+        return self.d.textlength(s, font=font) / S
+
+    def line(self, xy, fill=None, width=1, joint=None):
+        self.d.line(self._pts(xy), fill=fill, width=max(1, round(width * S)), joint=joint)
+
+    def rectangle(self, xy, fill=None, outline=None, width=1):
+        self.d.rectangle(self._box(xy), fill=fill, outline=outline, width=width * S)
+
+    def ellipse(self, xy, fill=None, outline=None, width=1):
+        self.d.ellipse(self._box(xy), fill=fill, outline=outline, width=width * S)
+
+    def polygon(self, xy, fill=None, outline=None):
+        self.d.polygon(self._pts(xy), fill=fill, outline=outline)
+
+    def point(self, xy, fill=None):
+        x, y = xy
+        self.d.rectangle([x * S, y * S, x * S + S - 1, y * S + S - 1], fill=fill)
+
+
+def to_three_colors(big):
+    """Zmenší na velikost displeje a každý pixel přiřadí černé, bílé nebo červené."""
+    small = big.resize((W, H), Image.BOX)
+    r, g, _ = small.split()
+    dark = g.point(lambda v: 255 if v < 185 else 0)
+    reddish = ImageChops.subtract(r, g).point(lambda v: 255 if v > 90 else 0)
+    red = ImageChops.multiply(dark, reddish)
+    black = ImageChops.subtract(dark, red)
+    out = Image.new("RGB", (W, H), B)
+    out.paste(K, mask=black)
+    out.paste(R, mask=red)
+    return out
 
 
 fmt = G.fmt
@@ -73,8 +130,8 @@ def draw_now(d, meas):
 
 def draw_mhd(d, rows):
     f_l, f_dst, f_t = F(13, "Bold"), F(13), F(13, "SemiBold")
-    dotted_h(d, M, CAL_X - 16, 74)
-    y = 80
+    dotted_h(d, M, CAL_X - 16, 84)
+    y = 96
     for lab, dst, times in rows:
         d.text((M, y), lab, font=f_l, fill=K)
         d.text((M + 16, y), dst, font=f_dst, fill=K)
@@ -82,7 +139,7 @@ def draw_mhd(d, rows):
         for t in times[:5]:
             d.text((x, y), t, font=f_t, fill=K)
             x += 44
-        y += 19
+        y += 26
 
 
 def draw_forecast(d, days, today, x0, y0, w, h):
@@ -206,10 +263,24 @@ def draw_graph(d, meas, fc, now_utc, x0, y0, w, h):
     # křivky
     if len(T) > 1:
         d.line([(X(t), Y(v)) for t, v in T], fill=K, width=3, joint="curve")
-        lx_, ly_ = X(T[-1][0]), Y(T[-1][1])
-        d.ellipse([lx_ - 4, ly_ - 4, lx_ + 4, ly_ + 4], fill=K)
     if len(FC) > 1:
         dashed_line(d, [(X(t), Y(v)) for t, v in FC], R, 3)
+
+    # teď a včera ve stejný čas: tečka a hodnota pro srovnání
+    if T:
+        t_now, v_now = T[-1]
+        y_old = [(t, v) for t, v in T if abs((t - (t_now - timedelta(days=1))).total_seconds()) <= 600]
+        marks = [(t_now, v_now)]
+        if y_old:
+            marks.insert(0, min(y_old, key=lambda q: abs((q[0] - (t_now - timedelta(days=1))).total_seconds())))
+        for i, (t, v) in enumerate(marks):
+            x, y = X(t), Y(v)
+            d.ellipse([x - 4, y - 4, x + 4, y + 4], fill=K)
+            s = fmt(v) + "°"
+            tw = d.textlength(s, font=f_sb)
+            yy = y - 22 if y - 22 > py0 + 14 else y + 8
+            d.rectangle([x - tw / 2 - 2, yy + 2, x + tw / 2 + 2, yy + 16], fill=B)
+            d.text((x - tw / 2, yy), s, font=f_sb, fill=K)
 
     # maximum ve dne (9–19 h) a minimum v noci (21–9 h)
     allp = [(t, v, K) for t, v in T] + [(t, v, R) for t, v in FC if not T or t > T[-1][0]]
@@ -231,9 +302,8 @@ def draw_graph(d, meas, fc, now_utc, x0, y0, w, h):
 
 
 def render(meas, fc, days, mhd_rows, now_utc):
-    img = Image.new("RGB", (W, H), B)
-    d = ImageDraw.Draw(img)
-    d.fontmode = "1"
+    img = Image.new("RGB", (W * S, H * S), B)
+    d = SD(ImageDraw.Draw(img))
     today = now_utc.astimezone(TZ).date()
     draw_now(d, meas)
     if mhd_rows:
@@ -243,7 +313,7 @@ def render(meas, fc, days, mhd_rows, now_utc):
     draw_forecast(d, days, today, M, TOP_H + 8, W - 2 * M, 66)
     d.line([(M, TOP_H + 80), (W - M, TOP_H + 80)], fill=K, width=1)
     draw_graph(d, meas, fc, now_utc, M, TOP_H + 88, W - 2 * M, H - TOP_H - 90)
-    return img
+    return to_three_colors(img)
 
 
 def safe(fn, default):
