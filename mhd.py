@@ -26,9 +26,9 @@ LINES = {"106", "121"}
 
 # řádky na displeji: (popisek, cíl, nástupiště, linky)
 ROWS = [
-    ("R", "Braník", STOP_A, {"106", "121"}),
-    ("K", "P. povstání", STOP_B, {"106"}),
-    ("B", "Poliklinika", STOP_B, {"121"}),
+    ("", "Braník", STOP_A, {"106", "121"}),
+    ("", "Budějárna", STOP_B, {"121"}),
+    ("", "Kačerov", STOP_B, {"106"}),
 ]
 
 
